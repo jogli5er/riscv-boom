@@ -8,7 +8,7 @@ import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
 
 import boom.v4.common._
-import boom.v4.util.{BoomCoreStringPrefix, WrapInc, MaskLower}
+import boom.v4.util.{BoomCoreStringPrefix, MaskLower, RabinHash, WrapInc}
 
 import scala.math.min
 
@@ -50,7 +50,7 @@ class GMicroBTBBranchPredictorBank(params: BoomGMicroBTBParams = BoomGMicroBTBPa
   val btb = Reg(Vec(nWays, UInt(vaddrBitsExtended.W)))
   val mems = Nil
 
-  val s1_req_tag = RegNext(io.f0_pc(tagSz-1,0))
+  val s1_req_tag = RabinHash(s1_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
   val s1_hit_oh = (0 until nWays) map { w => valids(w) && meta(w).tag === s1_req_tag }
   val s1_hit = s1_hit_oh.reduce(_||_) && s1_valid
@@ -77,9 +77,9 @@ class GMicroBTBBranchPredictorBank(params: BoomGMicroBTBParams = BoomGMicroBTBPa
 
   io.f3_meta := RegNext(RegNext(s1_meta.asUInt))
 
-  val s1_update_pc = RegNext(io.update.bits.pc)
+  val s1_update_tag = RabinHash(s1_update_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
   val s1_update_hit_oh = (0 until nWays) map { w =>
-    meta(w).tag === s1_update_pc(tagSz-1,0) && valids(w)
+    meta(w).tag === s1_update_tag && valids(w)
   }
   val s1_update_hit = s1_update_hit_oh.reduce(_||_)
   val s1_update_write_way = Mux(s1_update_hit, OHToUInt(s1_update_hit_oh), LFSR(16))
@@ -88,7 +88,7 @@ class GMicroBTBBranchPredictorBank(params: BoomGMicroBTBParams = BoomGMicroBTBPa
     val rmeta = meta(s1_update_write_way)
     val wmeta = Wire(new MicroBTBMeta)
 
-    wmeta.tag := s1_update_pc
+    wmeta.tag := s1_update_tag
     when (s1_update.bits.cfi_idx.valid) {
       btb(s1_update_write_way) := s1_update.bits.target
       valids(s1_update_write_way) := true.B

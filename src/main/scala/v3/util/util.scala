@@ -47,6 +47,46 @@ object Fold
   }
 }
 
+object RabinHash
+{
+  private val defaultPolynomial = BigInt("42f0e1eba9ea3693", 16)
+
+  def apply(input: UInt, inputWidth: Int, width: Int, byteBits: Int = 8, polynomial: BigInt = defaultPolynomial): UInt = {
+    require(inputWidth > 0, "Rabin hash inputWidth must be positive")
+    require(width > 1, "Rabin hash width must be greater than 1")
+    require(byteBits > 0, "Rabin hash byteBits must be positive")
+
+    val modulus = polynomial & ((BigInt(1) << width) - 1)
+    val paddedWidth = ((inputWidth + byteBits - 1) / byteBits) * byteBits
+    val padBits = paddedWidth - inputWidth
+    val padded = if (padBits == 0) input else Cat(0.U(padBits.W), input)
+
+    def fit(value: UInt): UInt = {
+      if (value.getWidth == width) {
+        value
+      } else if (value.getWidth > width) {
+        value(width - 1, 0)
+      } else {
+        Cat(0.U((width - value.getWidth).W), value)
+      }
+    }
+
+    def timesXMod(value: UInt): UInt = {
+      val shifted = Cat(value(width - 2, 0), 0.U(1.W))
+      Mux(value(width - 1), shifted ^ modulus.U(width.W), shifted)
+    }
+
+    def shiftNMod(value: UInt, n: Int): UInt =
+      (0 until n).foldLeft(value) { case (acc, _) => timesXMod(acc) }
+
+    (0 until (paddedWidth / byteBits)).foldLeft(0.U(width.W)) { case (acc, i) =>
+      val hi = paddedWidth - (i * byteBits) - 1
+      val lo = hi - byteBits + 1
+      shiftNMod(acc, byteBits) ^ fit(padded(hi, lo))
+    }
+  }
+}
+
 /**
  * Object to check if MicroOp was killed due to a branch mispredict.
  * Uses "Fast" branch masks

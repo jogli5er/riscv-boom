@@ -8,7 +8,7 @@ import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
 
 import boom.v3.common._
-import boom.v3.util.{BoomCoreStringPrefix}
+import boom.v3.util.{BoomCoreStringPrefix, RabinHash}
 
 import scala.math.min
 
@@ -73,7 +73,7 @@ class BTBBranchPredictorBank(params: BoomBTBParams = BoomBTBParams())(implicit p
   val s1_req_rbtb  = VecInit(btb.map { b => VecInit(b.read(s0_idx , s0_valid).map(_.asTypeOf(new BTBEntry))) })
   val s1_req_rmeta = VecInit(meta.map { m => VecInit(m.read(s0_idx, s0_valid).map(_.asTypeOf(new BTBMeta))) })
   val s1_req_rebtb = ebtb.read(s0_idx, s0_valid)
-  val s1_req_tag   = s1_idx >> log2Ceil(nSets)
+  val s1_req_tag   = RabinHash(s1_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
   val s1_resp   = Wire(Vec(bankWidth, Valid(UInt(vaddrBitsExtended.W))))
   val s1_is_br  = Wire(Vec(bankWidth, Bool()))
@@ -157,9 +157,10 @@ class BTBBranchPredictorBank(params: BoomBTBParams = BoomBTBParams())(implicit p
     )
   )
   val s1_update_wmeta_data = Wire(Vec(bankWidth, new BTBMeta))
+  val s1_update_tag = RabinHash(s1_update_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
   for (w <- 0 until bankWidth) {
-    s1_update_wmeta_data(w).tag     := Mux(s1_update.bits.btb_mispredicts(w), 0.U, s1_update_idx >> log2Ceil(nSets))
+    s1_update_wmeta_data(w).tag     := Mux(s1_update.bits.btb_mispredicts(w), 0.U, s1_update_tag)
     s1_update_wmeta_data(w).is_br   := s1_update.bits.br_mask(w)
   }
 
@@ -196,4 +197,3 @@ class BTBBranchPredictorBank(params: BoomBTBParams = BoomBTBParams())(implicit p
   }
 
 }
-

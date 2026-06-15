@@ -8,7 +8,7 @@ import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
 
 import boom.v3.common._
-import boom.v3.util.{BoomCoreStringPrefix, WrapInc}
+import boom.v3.util.{BoomCoreStringPrefix, RabinHash, WrapInc}
 
 case class BoomMicroBTBParams(
   nSets: Int = 256,
@@ -65,7 +65,7 @@ class MicroBTBBranchPredictorBank(params: BoomMicroBTBParams)(implicit p: Parame
 
   val s1_req_rbtb  = VecInit(btb.read(s0_idx , s0_valid).map(_.asTypeOf(new MicroBTBEntry)))
   val s1_req_rmeta = VecInit(meta.read(s0_idx, s0_valid).map(_.asTypeOf(new MicroBTBMeta)))
-  val s1_req_tag   = s1_idx >> log2Ceil(nSets)
+  val s1_req_tag   = RabinHash(s1_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
 
   val s1_resp   = Wire(Vec(bankWidth, Valid(UInt(vaddrBitsExtended.W))))
@@ -120,8 +120,9 @@ class MicroBTBBranchPredictorBank(params: BoomMicroBTBParams)(implicit p: Parame
   val s1_update_wmeta_mask = ((s1_update_wbtb_mask | s1_update.bits.br_mask) &
     Fill(bankWidth, s1_update.valid && s1_update.bits.is_commit_update))
   val s1_update_wmeta_data = Wire(Vec(bankWidth, new MicroBTBMeta))
+  val s1_update_tag = RabinHash(s1_update_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
   for (w <- 0 until bankWidth) {
-    s1_update_wmeta_data(w).tag     := s1_update_idx >> log2Ceil(nSets)
+    s1_update_wmeta_data(w).tag     := s1_update_tag
     s1_update_wmeta_data(w).is_br   := s1_update.bits.br_mask(w)
 
     val was_taken =  (s1_update.bits.cfi_idx.valid && s1_update.bits.cfi_idx.bits === w.U &&
@@ -167,4 +168,3 @@ class MicroBTBBranchPredictorBank(params: BoomMicroBTBParams)(implicit p: Parame
     }
   }
 }
-

@@ -8,7 +8,7 @@ import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
 
 import boom.v3.common._
-import boom.v3.util.{BoomCoreStringPrefix, WrapInc}
+import boom.v3.util.{BoomCoreStringPrefix, RabinHash, WrapInc}
 
 import scala.math.min
 
@@ -59,7 +59,7 @@ class FAMicroBTBBranchPredictorBank(params: BoomFAMicroBTBParams = BoomFAMicroBT
 
   val mems = Nil
 
-  val s1_req_tag   = s1_idx
+  val s1_req_tag   = RabinHash(s1_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
 
   val s1_resp   = Wire(Vec(bankWidth, Valid(UInt(vaddrBitsExtended.W))))
@@ -86,7 +86,7 @@ class FAMicroBTBBranchPredictorBank(params: BoomFAMicroBTBParams = BoomFAMicroBT
     s1_meta.hits(w)     := s1_hits(w)
   }
   val alloc_way = {
-    val r_metas = Cat(VecInit(meta.map(e => VecInit(e.map(_.tag)))).asUInt, s1_idx(tagSz-1,0))
+    val r_metas = Cat(VecInit(meta.map(e => VecInit(e.map(_.tag)))).asUInt, s1_req_tag)
     val l = log2Ceil(nWays)
     val nChunks = (r_metas.getWidth + l - 1) / l
     val chunks = (0 until nChunks) map { i =>
@@ -112,6 +112,7 @@ class FAMicroBTBBranchPredictorBank(params: BoomFAMicroBTBParams = BoomFAMicroBT
   val s1_update_cfi_idx = s1_update.bits.cfi_idx.bits
   val s1_update_meta    = s1_update.bits.meta.asTypeOf(new MicroBTBPredictMeta)
   val s1_update_write_way = s1_update_meta.write_way
+  val s1_update_tag = RabinHash(s1_update_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
   val max_offset_value = (~(0.U)((offsetSz-1).W)).asSInt
   val min_offset_value = Cat(1.B, (0.U)((offsetSz-1).W)).asSInt
@@ -140,7 +141,7 @@ class FAMicroBTBBranchPredictorBank(params: BoomFAMicroBTBParams = BoomFAMicroBT
         (s1_update.bits.cfi_taken || s1_update.bits.cfi_is_jal))
 
       meta(s1_update_write_way)(w).is_br := s1_update.bits.br_mask(w)
-      meta(s1_update_write_way)(w).tag   := s1_update_idx
+      meta(s1_update_write_way)(w).tag   := s1_update_tag
       meta(s1_update_write_way)(w).ctr   := Mux(!s1_update_meta.hits(w),
         Mux(was_taken, 3.U, 0.U),
         bimWrite(meta(s1_update_write_way)(w).ctr, was_taken)
@@ -149,4 +150,3 @@ class FAMicroBTBBranchPredictorBank(params: BoomFAMicroBTBParams = BoomFAMicroBT
   }
 
 }
-

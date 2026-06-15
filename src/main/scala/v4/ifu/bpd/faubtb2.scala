@@ -8,7 +8,7 @@ import freechips.rocketchip.diplomacy._
 import freechips.rocketchip.tilelink._
 
 import boom.v4.common._
-import boom.v4.util.{BoomCoreStringPrefix, WrapInc}
+import boom.v4.util.{BoomCoreStringPrefix, RabinHash, WrapInc}
 
 import scala.math.min
 
@@ -59,7 +59,7 @@ class FA2MicroBTBBranchPredictorBank(params: BoomFA2MicroBTBParams = BoomFA2Micr
 
   val mems = Nil
 
-  val s1_req_tag   = s1_idx
+  val s1_req_tag   = RabinHash(s1_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
 
 
   val s1_resp   = Wire(Vec(bankWidth, Valid(UInt(vaddrBitsExtended.W))))
@@ -126,8 +126,9 @@ class FA2MicroBTBBranchPredictorBank(params: BoomFA2MicroBTBParams = BoomFA2Micr
   }
   io.f3_meta := RegNext(RegNext(s1_meta.asUInt))
 
+  val s1_update_tag = RabinHash(s1_update_idx, vaddrBitsExtended - log2Ceil(fetchBytes), tagSz)
   val s1_update_hit_oh = (0 until nWays) map { w =>
-    meta(w).tag === s1_update_idx(tagSz-1,0) && valids(w)
+    meta(w).tag === s1_update_tag && valids(w)
   }
   val s1_update_hit = s1_update_hit_oh.reduce(_||_)
   val s1_update_write_way = Mux(s1_update_hit, OHToUInt(s1_update_hit_oh), LFSR(16))
@@ -142,7 +143,7 @@ class FA2MicroBTBBranchPredictorBank(params: BoomFA2MicroBTBParams = BoomFA2Micr
     }
     val rmeta = meta(s1_update_write_way)
     val wmeta = Wire(new MicroBTBMeta)
-    wmeta.tag := s1_update_idx
+    wmeta.tag := s1_update_tag
     when (!s1_update_hit) {
       wmeta.br_mask := s1_update.bits.br_mask
       wmeta.ctr := Mux(s1_update.bits.cfi_idx.valid && s1_update.bits.cfi_taken, 3.U, 0.U)
@@ -210,4 +211,3 @@ class FA2MicroBTBBranchPredictorBank(params: BoomFA2MicroBTBParams = BoomFA2Micr
   // }
 
 }
-
